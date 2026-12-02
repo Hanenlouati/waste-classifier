@@ -1,0 +1,8 @@
+.venv
+data
+runs
+models
+*.pt
+*.log
+results
+.git

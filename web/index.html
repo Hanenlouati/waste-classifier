@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waste Detector</title>
+<meta name="description" content="YOLO11 detects and classifies waste items in a photo or live camera. Runs entirely in your browser.">
+<style>
+  :root { --bg:#f5f7f6; --card:#fff; --text:#1b1f1d; --muted:#5b645f; --border:#e1e6e3; --accent:#0f766e; --soft:#eef7f5; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111614; --card:#1a201d; --text:#e9efec; --muted:#9aa6a0; --border:#2b3430; --accent:#2dd4bf; --soft:#16231f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:1040px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:1.6rem; margin:0 0 4px; }
+  .lead { color:var(--muted); margin:0 0 14px; }
+  .grid { display:grid; grid-template-columns: 1fr 1.4fr; gap:16px; }
+  @media (max-width:760px) { .grid { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; min-width:0; }
+  .card h2 { font-size:1rem; margin:0 0 10px; }
+  .drop { display:block; border:2px dashed var(--border); border-radius:10px; padding:22px 12px; text-align:center; color:var(--muted); cursor:pointer; }
+  .drop.over { border-color:var(--accent); }
+  .row { display:flex; align-items:center; gap:10px; margin-top:12px; flex-wrap:wrap; }
+  input[type=range] { flex:1; accent-color:var(--accent); }
+  .btns { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+  button { font:inherit; font-size:.9rem; border:1px solid var(--border); background:var(--bg); color:var(--text); border-radius:8px; padding:5px 11px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  #status { color:var(--muted); margin-top:10px; min-height:1.4em; font-size:.92rem; }
+  canvas { max-width:100%; height:auto; display:block; border-radius:8px; margin:0 auto; background:var(--bg); }
+  video { display:none; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .chip { border-radius:999px; padding:2px 10px; font-size:.85rem; font-weight:600; color:#fff; }
+  .note { background:var(--soft); border-radius:8px; padding:8px 12px; font-size:.88rem; color:var(--muted); margin-top:14px; }
+  table { border-collapse:collapse; width:100%; font-size:.88rem; margin-top:6px; }
+  td, th { text-align:left; padding:3px 6px; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-weight:600; }
+  a { color:var(--accent); }
+  footer { margin-top:22px; font-size:.85rem; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>♻️ Waste Detector</h1>
+  <p class="lead">A <strong>YOLO11s</strong> model finds each waste item in a photo and classifies it as <strong>biodegradable, cardboard, glass, metal, paper or plastic</strong>.
+  It runs <strong>entirely in your browser</strong> (ONNX Runtime Web): your photos never leave your device.</p>
+
+  <div class="grid">
+    <section class="card">
+      <h2>1. Choose a photo or use the camera</h2>
+      <label class="drop" id="drop" tabindex="0">
+        Drop an image here, or click to choose one
+        <input type="file" id="file" accept="image/*" hidden>
+      </label>
+      <div class="btns"><button id="cam" disabled>📷 Start camera</button></div>
+      <div class="btns" id="examples"></div>
+      <div class="row">
+        <label for="conf">Min. confidence</label>
+        <input type="range" id="conf" min="0.1" max="0.9" step="0.05" value="0.35">
+        <span id="confVal">0.35</span>
+      </div>
+      <div id="status">Loading the model (38 MB, once)…</div>
+
+      <div class="note">
+        <strong>Model card.</strong> Tested on 1,570 held-out images (11,000 objects):
+        <table>
+          <tr><th>Metric</th><th>Test</th></tr>
+          <tr><td>mAP50</td><td>0.660</td></tr>
+          <tr><td>mAP50-95</td><td>0.472</td></tr>
+          <tr><td>Precision / recall</td><td>0.74 / 0.59</td></tr>
+        </table>
+        Strong on single objects (glass, metal, paper). Weaker on <strong>crowded piles</strong> of food waste
+        and on <strong>cardboard vs paper</strong>. Try the “crowded pile” example to see its limits.
+        The examples come from the test set: the model never saw them during training.
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Detections</h2>
+      <canvas id="out" width="640" height="420"></canvas>
+      <video id="video" playsinline muted></video>
+      <div class="chips" id="chips"></div>
+    </section>
+  </div>
+
+  <footer>
+    Model: YOLO11s (Ultralytics) fine-tuned on the GARBAGE CLASSIFICATION 3 dataset (Roboflow Universe, CC BY 4.0), exported to ONNX.
+    Code: <a href="https://github.com/Hanenlouati/waste-classifier">github.com/Hanenlouati/waste-classifier</a>
+  </footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+<script>
+ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+ort.env.wasm.numThreads = 1;  // static hosting has no cross-origin isolation, so no threads
+
+const MODEL = "waste_yolo11s_tuned.onnx", SIZE = 416, IOU = 0.45;
+const CLASSES = ["biodegradable", "cardboard", "glass", "metal", "paper", "plastic"];
+const COLORS = { biodegradable:"#16a34a", cardboard:"#a16207", glass:"#0891b2", metal:"#64748b", paper:"#7c3aed", plastic:"#e11d48" };
+const $ = id => document.getElementById(id);
+let session = null, current = null, stream = null, busy = false;
+
+// 1. Pre-processing: letterbox = resize keeping the aspect ratio, pad to 416x416 with grey (114), as in training.
+const work = document.createElement("canvas");
+work.width = work.height = SIZE;
+const wctx = work.getContext("2d", { willReadFrequently: true });
+
+function toInput(src, w, h) {
+  const scale = SIZE / Math.max(w, h);
+  const nw = Math.round(w * scale), nh = Math.round(h * scale);
+  const padX = Math.floor((SIZE - nw) / 2), padY = Math.floor((SIZE - nh) / 2);
+  wctx.fillStyle = "rgb(114,114,114)";
+  wctx.fillRect(0, 0, SIZE, SIZE);
+  wctx.imageSmoothingQuality = "high";
+  wctx.drawImage(src, padX, padY, nw, nh);
+  const px = wctx.getImageData(0, 0, SIZE, SIZE).data;  // RGBA, row by row
+  const n = SIZE * SIZE, x = new Float32Array(3 * n);   // CHW: all R, then all G, then all B
+  for (let i = 0; i < n; i++) {
+    x[i] = px[4 * i] / 255; x[n + i] = px[4 * i + 1] / 255; x[2 * n + i] = px[4 * i + 2] / 255;
+  }
+  return { tensor: new ort.Tensor("float32", x, [1, 3, SIZE, SIZE]), scale, padX, padY };
+}
+
+// 2. Post-processing. Output shape [1, 4 + 6, 3549]: for each of 3549 candidate boxes, cx, cy, w, h and 6 class scores.
+function iou(a, b) {
+  const iw = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
+  const ih = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+  const inter = iw * ih, area = r => (r[2] - r[0]) * (r[3] - r[1]);
+  return inter / (area(a) + area(b) - inter + 1e-9);
+}
+
+function decode(out, conf, meta, w, h) {
+  const [, rows, n] = out.dims, d = out.data, cand = [];
+  for (let i = 0; i < n; i++) {
+    let best = 0, cls = 0;
+    for (let c = 4; c < rows; c++) if (d[c * n + i] > best) { best = d[c * n + i]; cls = c - 4; }
+    if (best < conf) continue;
+    const cx = d[i], cy = d[n + i], bw = d[2 * n + i], bh = d[3 * n + i];
+    cand.push({ cls, score: best, box: [cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2] });
+  }
+  // Non-maximum suppression per class: keep the best box, drop boxes of the same class overlapping it too much.
+  cand.sort((a, b) => b.score - a.score);
+  const kept = [];
+  for (const c of cand) if (!kept.some(k => k.cls === c.cls && iou(k.box, c.box) > IOU)) kept.push(c);
+  // Undo the letterbox: back to original image pixels.
+  return kept.map(k => {
+    const [x1, y1, x2, y2] = k.box;
+    const clamp = (v, m) => Math.min(Math.max(v, 0), m);
+    return { label: CLASSES[k.cls], confidence: k.score,
+             box: [clamp((x1 - meta.padX) / meta.scale, w), clamp((y1 - meta.padY) / meta.scale, h),
+                   clamp((x2 - meta.padX) / meta.scale, w), clamp((y2 - meta.padY) / meta.scale, h)] };
+  });
+}
+
+async function detect(src, w, h, conf) {
+  const meta = toInput(src, w, h);
+  const t0 = performance.now();
+  const res = await session.run({ [session.inputNames[0]]: meta.tensor });
+  const ms = performance.now() - t0;
+  return { dets: decode(res[session.outputNames[0]], conf, meta, w, h), ms };
+}
+
+// 3. Drawing
+function draw(src, w, h, dets) {
+  const c = $("out"), ctx = c.getContext("2d");
+  const scale = Math.min(1, 900 / w);
+  c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+  ctx.drawImage(src, 0, 0, c.width, c.height);
+  ctx.lineWidth = Math.max(2, c.width / 250);
+  const fs = Math.max(12, Math.round(c.width / 45));
+  ctx.font = `600 ${fs}px system-ui`;
+  for (const d of dets) {
+    const [x1, y1, x2, y2] = d.box.map(v => v * scale), col = COLORS[d.label];
+    ctx.strokeStyle = col; ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    const text = `${d.label} ${(d.confidence * 100).toFixed(0)}%`, tw = ctx.measureText(text).width + 8, th = fs + 6;
+    const ty = y1 - th < 0 ? y1 : y1 - th;
+    ctx.fillStyle = col; ctx.fillRect(x1, ty, tw, th);
+    ctx.fillStyle = "#fff"; ctx.fillText(text, x1 + 4, ty + fs);
+  }
+  const counts = {};
+  dets.forEach(d => counts[d.label] = (counts[d.label] || 0) + 1);
+  $("chips").innerHTML = Object.entries(counts).map(([k, v]) => `<span class="chip" style="background:${COLORS[k]}">${k} × ${v}</span>`).join("")
+    || `<span style="color:var(--muted)">No waste detected above this confidence.</span>`;
+}
+
+// 4. Photo mode
+async function runImage(img) {
+  current = img;
+  const { dets, ms } = await detect(img, img.naturalWidth, img.naturalHeight, +$("conf").value);
+  draw(img, img.naturalWidth, img.naturalHeight, dets);
+  $("status").textContent = `${dets.length} item(s) found · ${Math.round(ms)} ms in your browser`;
+  return dets;
+}
+
+async function loadBlob(blob) {
+  if (!session) return;
+  stopCamera();
+  const img = new Image();
+  img.src = URL.createObjectURL(blob);
+  await img.decode();
+  await runImage(img);
+}
+
+// 5. Camera mode: detect continuously on the live video.
+async function startCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+  } catch (e) { $("status").textContent = "Camera not available: " + e.message; return; }
+  const v = $("video");
+  v.srcObject = stream; await v.play();
+  current = null; $("cam").textContent = "⏹ Stop camera";
+  const loop = async () => {
+    if (!stream) return;
+    if (!busy && v.videoWidth) {
+      busy = true;
+      const { dets, ms } = await detect(v, v.videoWidth, v.videoHeight, +$("conf").value);
+      if (stream) { draw(v, v.videoWidth, v.videoHeight, dets); $("status").textContent = `Live · ${dets.length} item(s) · ${Math.round(ms)} ms per frame`; }
+      busy = false;
+    }
+    requestAnimationFrame(loop);
+  };
+  loop();
+}
+
+function stopCamera() {
+  if (!stream) return;
+  stream.getTracks().forEach(t => t.stop());
+  stream = null; $("cam").textContent = "📷 Start camera";
+}
+
+// 6. Wiring
+$("cam").addEventListener("click", () => stream ? stopCamera() : startCamera());
+$("file").addEventListener("change", e => e.target.files[0] && loadBlob(e.target.files[0]));
+const drop = $("drop");
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => e.dataTransfer.files[0] && loadBlob(e.dataTransfer.files[0]));
+drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") $("file").click(); });
+$("conf").addEventListener("input", () => $("confVal").textContent = (+$("conf").value).toFixed(2));
+$("conf").addEventListener("change", () => current && runImage(current));
+
+fetch("examples/index.json").then(r => r.json()).then(list => {
+  $("examples").innerHTML = list.map(f => `<button data-src="examples/${f}" disabled>${f.replace(".jpg", "").replace("_", " ")}</button>`).join("");
+  document.querySelectorAll("#examples button").forEach(b =>
+    b.addEventListener("click", () => fetch(b.dataset.src).then(r => r.blob()).then(loadBlob)));
+});
+
+ort.InferenceSession.create(MODEL, { executionProviders: ["wasm"] }).then(s => {
+  session = s;
+  document.querySelectorAll("button").forEach(b => b.disabled = false);
+  $("status").textContent = "Model ready. Pick an example, upload a photo, or start the camera.";
+  const first = document.querySelector("#examples button");
+  if (first) first.click();
+}).catch(e => $("status").textContent = "Could not load the model: " + e.message);
+</script>
+</body>
+</html>

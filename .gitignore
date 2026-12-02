@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.DS_Store
+*.log
+data/
+runs/
+models/
+*.pt
+INTERVIEW_NOTES.md
+results/baseline_predictions.json
+results/label_flags.json
+results/data_audit.json

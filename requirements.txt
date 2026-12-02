@@ -1,0 +1,7 @@
+# Serving (FastAPI + ONNX Runtime). Training dependencies: requirements-train.txt
+fastapi==0.115.6
+uvicorn[standard]==0.32.1
+python-multipart==0.0.19
+onnxruntime==1.20.1
+numpy<2.2
+pillow==11.0.0

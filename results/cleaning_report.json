@@ -1,0 +1,14 @@
+{
+ "changes": {
+  "tiny_boxes_removed": 35,
+  "duplicate_boxes_merged": 41,
+  "images_dropped_conflicting_classes": 13,
+  "val_lookalikes_moved_to_train": 30,
+  "test_lookalikes_moved_to_train": 29
+ },
+ "images_per_split": {
+  "train": 7376,
+  "val": 1537,
+  "test": 1538
+ }
+}
