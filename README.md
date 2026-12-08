@@ -1,5 +1,7 @@
 # Waste Detection for Recycling (YOLO11)
 
+[![CI](https://github.com/Hanenlouati/waste-classifier/actions/workflows/ci.yml/badge.svg)](https://github.com/Hanenlouati/waste-classifier/actions/workflows/ci.yml)
+
 A YOLO11 object detector that finds each waste item in a photo and sorts it into **biodegradable, cardboard, glass, metal, paper or plastic**.
 
 **▶ Live demo: [huggingface.co/spaces/hanenlouati/waste-classifier](https://huggingface.co/spaces/hanenlouati/waste-classifier)**: upload a photo or use your camera. The model runs entirely in your browser (ONNX Runtime Web), so photos never leave your device.
@@ -62,6 +64,18 @@ pip install -r requirements-train.txt
 python prepare_data.py                 # after downloading the dataset to data/raw (COCO format)
 python train.py --model yolo11s.pt --recipe tuned
 ```
+
+## Experiment tracking (MLflow)
+
+All training runs (YOLO11n/s/m, 416 vs 640 px, learning-rate variants) are logged in MLflow: settings, per-epoch losses and mAP curves, and test-set scores per class, so models can be compared side by side.
+
+```bash
+pip install mlflow pyyaml pandas
+python scripts/log_runs_to_mlflow.py   # imports runs/detect/runs/* and results/test_metrics_*.json
+mlflow ui                              # → http://localhost:5000
+```
+
+New training runs can be tracked live with Ultralytics' built-in integration: `yolo settings mlflow=True`.
 
 ## Data and credits
 
